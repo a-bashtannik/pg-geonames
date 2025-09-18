@@ -60,3 +60,30 @@ docker exec -it pg-geonames psql -U geonames_user -d geonames_db
 - **Data persistence**: PostgreSQL data is stored in `postgres_data` volume
 
 The database automatically initializes with sample tables and data on first run.
+
+## Geonames Data Download
+
+### Download geonames data (optional)
+```bash
+docker-compose --profile download up
+```
+
+This will:
+- Run an Alpine Linux container with `wget` and `unzip`
+- Download all countries data (`allCountries.zip`)
+- Download alternative names (`alternateNamesV2.zip`)
+- Download supporting files (country info, feature codes, etc.)
+- Extract all files to the `storage/geonames/` directory
+- Files are stored outside the container and persist between runs
+
+### Check downloaded data
+```bash
+ls -la storage/geonames/
+```
+
+### Clean up after download
+```bash
+docker-compose --profile download down
+```
+
+**Note**: The `storage/` directory is excluded from git. Downloaded files can be several GB in size.

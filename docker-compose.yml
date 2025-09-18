@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   postgres:
     image: postgres:latest
@@ -20,6 +18,18 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - pg-geonames-network
+
+  geonames-downloader:
+    image: alpine:latest
+    container_name: geonames-downloader
+    profiles:
+      - download
+    volumes:
+      - ./storage:/storage
+      - ./download.sh:/download.sh:ro
+    command: sh /download.sh
     networks:
       - pg-geonames-network
 
