@@ -15,8 +15,8 @@ echo "Target directory: $STORAGE_DIR"
 mkdir -p "$STORAGE_DIR"
 cd "$STORAGE_DIR"
 
-# Files to download
-FILES="allCountries.zip alternateNamesV2.zip countryInfo.txt featureCodes_en.txt admin1CodesASCII.txt admin2Codes.txt hierarchy.zip userTags.zip"
+# Files to download - focus on core geographic data
+FILES="allCountries.zip alternateNamesV2.zip countryInfo.txt admin1CodesASCII.txt admin2Codes.txt iso-languagecodes.txt timeZones.txt"
 
 # Download and extract files
 for file in $FILES; do

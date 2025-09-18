@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:latest
+    image: postgis/postgis:16-3.4
     container_name: pg-geonames
     restart: unless-stopped
     environment:
@@ -30,6 +30,26 @@ services:
       - ./storage:/storage
       - ./download.sh:/download.sh:ro
     command: sh /download.sh
+    networks:
+      - pg-geonames-network
+
+  geonames-importer:
+    image: postgis/postgis:16-3.4
+    container_name: geonames-importer
+    profiles:
+      - import
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./storage:/storage
+      - ./import.sh:/import.sh:ro
+    command: bash /import.sh
+    depends_on:
+      postgres:
+        condition: service_healthy
     networks:
       - pg-geonames-network
 
