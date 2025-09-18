@@ -21,12 +21,22 @@ FILES="allCountries.zip alternateNamesV2.zip countryInfo.txt admin1CodesASCII.tx
 # Download and extract files
 for file in $FILES; do
     echo "Downloading $file..."
+
+    # Remove existing file and any extracted versions to avoid conflicts
+    echo "Cleaning up existing files..."
+    rm -f "$file"
+    # Also remove potential extracted files for zip archives
+    if [ "${file##*.}" = "zip" ]; then
+        basename_no_ext="${file%.*}"
+        rm -f "${basename_no_ext}.txt"
+    fi
+
     wget "$BASE_URL/$file"
 
     # Extract if it's a zip file
     if [ "${file##*.}" = "zip" ]; then
         echo "Extracting $file..."
-        unzip -q "$file"
+        unzip -o -q "$file"  # -o flag overwrites existing files without prompting
         rm "$file"
         echo "Extracted and removed: $file"
     fi

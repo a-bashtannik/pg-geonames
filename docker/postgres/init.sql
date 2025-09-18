@@ -8,8 +8,8 @@ CREATE EXTENSION IF NOT EXISTS postgis;
 -- Main geonames table - core geographical data
 CREATE TABLE IF NOT EXISTS geonames (
     geonameid INTEGER PRIMARY KEY,
-    name VARCHAR(200) NOT NULL,
-    asciiname VARCHAR(200),
+    name TEXT NOT NULL,
+    asciiname TEXT,
     alternatenames TEXT,
     latitude NUMERIC(10,8),
     longitude NUMERIC(11,8),
@@ -107,6 +107,12 @@ CREATE INDEX IF NOT EXISTS idx_geonames_population ON geonames(population);
 CREATE INDEX IF NOT EXISTS idx_alternate_names_geonameid ON alternate_names(geonameid);
 CREATE INDEX IF NOT EXISTS idx_alternate_names_language ON alternate_names(isolanguage);
 
+-- Additional indexes optimized for settlements view (read-only workload)
+CREATE INDEX IF NOT EXISTS idx_geonames_settlements ON geonames(feature_class, population DESC, country_code) WHERE feature_class = 'P';
+CREATE INDEX IF NOT EXISTS idx_geonames_populated_places ON geonames(feature_class, feature_code, population DESC) WHERE feature_class = 'P' AND population > 0;
+-- Note: Cannot use subquery in index predicate, so creating a broader index for alternate names
+CREATE INDEX IF NOT EXISTS idx_alternate_names_settlements ON alternate_names(geonameid, alternate_name);
+
 -- Create a view for QGIS-friendly coordinate format
 CREATE OR REPLACE VIEW geonames_qgis AS
 SELECT
@@ -126,3 +132,81 @@ SELECT
     modification_date
 FROM geonames
 WHERE latitude IS NOT NULL AND longitude IS NOT NULL;
+
+-- Create settlements view for populated places
+CREATE OR REPLACE VIEW settlements AS
+SELECT
+    g.geonameid AS settlement_id,
+    g.name AS settlement_name,
+    COALESCE(
+        string_agg(
+            DISTINCT an.alternate_name,
+            ', '
+            ORDER BY an.alternate_name
+        ),
+        ''
+    ) AS alternative_names,
+    g.population,
+    g.feature_code AS original_code,
+    CASE
+        WHEN g.feature_code = 'PPL' THEN 'PPL - populated place (city, town, village)'
+        WHEN g.feature_code = 'PPLA' THEN 'PPLA - seat of first-order administrative division'
+        WHEN g.feature_code = 'PPLA2' THEN 'PPLA2 - seat of second-order administrative division'
+        WHEN g.feature_code = 'PPLA3' THEN 'PPLA3 - seat of third-order administrative division'
+        WHEN g.feature_code = 'PPLA4' THEN 'PPLA4 - seat of fourth-order administrative division'
+        WHEN g.feature_code = 'PPLA5' THEN 'PPLA5 - seat of fifth-order administrative division'
+        WHEN g.feature_code = 'PPLC' THEN 'PPLC - capital of political entity'
+        WHEN g.feature_code = 'PPLCH' THEN 'PPLCH - historical capital of political entity'
+        WHEN g.feature_code = 'PPLF' THEN 'PPLF - farm village'
+        WHEN g.feature_code = 'PPLG' THEN 'PPLG - seat of government of political entity'
+        WHEN g.feature_code = 'PPLH' THEN 'PPLH - historical populated place'
+        WHEN g.feature_code = 'PPLL' THEN 'PPLL - populated locality'
+        WHEN g.feature_code = 'PPLQ' THEN 'PPLQ - abandoned populated place'
+        WHEN g.feature_code = 'PPLR' THEN 'PPLR - religious populated place'
+        WHEN g.feature_code = 'PPLS' THEN 'PPLS - populated places'
+        WHEN g.feature_code = 'PPLW' THEN 'PPLW - destroyed populated place'
+        WHEN g.feature_code = 'PPLX' THEN 'PPLX - section of populated place'
+        ELSE g.feature_code || ' - populated place'
+    END AS feature_description,
+    CASE
+        WHEN g.feature_code IN ('PPLC', 'PPLG') THEN 'Capital'
+        WHEN g.feature_code IN ('PPLA', 'PPLA2', 'PPLA3', 'PPLA4', 'PPLA5') THEN 'Administrative Center'
+        WHEN g.feature_code = 'PPL' AND g.population >= 100000 THEN 'City'
+        WHEN g.feature_code = 'PPL' AND g.population >= 10000 THEN 'Town'
+        WHEN g.feature_code = 'PPL' AND g.population > 0 THEN 'Village'
+        WHEN g.feature_code = 'PPL' THEN 'Settlement'
+        WHEN g.feature_code = 'PPLF' THEN 'Farm Village'
+        WHEN g.feature_code = 'PPLL' THEN 'Locality'
+        WHEN g.feature_code = 'PPLR' THEN 'Religious Settlement'
+        WHEN g.feature_code = 'PPLH' THEN 'Historical Settlement'
+        WHEN g.feature_code = 'PPLQ' THEN 'Abandoned Settlement'
+        WHEN g.feature_code = 'PPLW' THEN 'Destroyed Settlement'
+        WHEN g.feature_code = 'PPLX' THEN 'Settlement Section'
+        WHEN g.feature_code = 'PPLS' THEN 'Multiple Settlements'
+        ELSE 'Settlement'
+    END AS settlement_type,
+    g.country_code,
+    g.admin1_code,
+    g.admin2_code,
+    ST_SetSRID(ST_MakePoint(g.longitude, g.latitude), 4326) AS geometry,
+    g.latitude,
+    g.longitude,
+    g.timezone,
+    g.modification_date
+FROM geonames g
+LEFT JOIN alternate_names an ON g.geonameid = an.geonameid
+WHERE g.feature_class = 'P'
+  AND g.latitude IS NOT NULL
+  AND g.longitude IS NOT NULL
+GROUP BY
+    g.geonameid,
+    g.name,
+    g.population,
+    g.feature_code,
+    g.country_code,
+    g.admin1_code,
+    g.admin2_code,
+    g.latitude,
+    g.longitude,
+    g.timezone,
+    g.modification_date;

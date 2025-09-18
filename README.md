@@ -2,15 +2,28 @@
 
 A Docker-based PostgreSQL setup for GeoNames geographical data with automatic download and import capabilities.
 
-## Overview
+## Description
 
-This project provides a complete solution for working with GeoNames.org data in PostgreSQL:
-- **Download**: Fetches latest GeoNames data files automatically
-- **Schema**: PostgreSQL tables matching original GeoNames structure
-- **Import**: Bulk data import with proper indexing
-- **QGIS Support**: Geometry view for GIS applications
+This project provides a complete solution for working with [GeoNames.org](https://www.geonames.org/) geographical data in PostgreSQL with PostGIS. Features include:
 
-## Quick Start
+- **PostgreSQL + PostGIS** setup for geographical data
+- **Automated download** of latest GeoNames data files
+- **Complete schema** matching original GeoNames structure
+- **Settlements view** optimized for populated places with QGIS support
+- **Read-optimized indexes** for fast querying
+- **UTF-8 support** for international place names
+
+**Data Sources:**
+- [GeoNames.org](https://www.geonames.org/) - Free geographical database
+- [GeoNames Export Documentation](https://download.geonames.org/export/dump/readme.txt)
+- [GeoNames Feature Codes](https://www.geonames.org/export/codes.html)
+
+**Database Schema:**
+- Core tables: `geonames`, `alternate_names`, `country_info`, `admin1_codes`, `admin2_codes`
+- Reference tables: `language_codes`, `timezones`
+- Views: `geonames_qgis`, `settlements` (optimized for populated places)
+
+## First Launch
 
 1. **Setup environment**:
 ```bash
@@ -18,170 +31,162 @@ cp .env.example .env
 # Edit .env with your database credentials
 ```
 
-2. **Start PostgreSQL**:
+2. **Start database**:
 ```bash
 docker-compose up -d postgres
 ```
 
-3. **Download GeoNames data**:
+3. **Download GeoNames data** (~2GB):
 ```bash
 docker-compose --profile download up
 ```
 
-4. **Import data into database**:
+4. **Import data** (10-30 minutes):
 ```bash
 docker-compose --profile import up
 ```
+   *Note: PostgreSQL is optimized for bulk imports with increased WAL size, extended checkpoint intervals, and disabled foreign key validation during import.*
 
-## Database Schema
-
-The database contains these main tables:
-
-### Core Tables
-- **`geonames`** - Main geographical points (cities, mountains, etc.)
-- **`alternate_names`** - Alternative names in different languages
-- **`country_info`** - Country details (area, population, currency, etc.)
-- **`admin1_codes`** - Administrative divisions level 1 (states/provinces)
-- **`admin2_codes`** - Administrative divisions level 2 (counties/districts)
-
-### Reference Tables
-- **`language_codes`** - ISO language code lookup
-- **`timezones`** - Timezone information with offsets
-
-### QGIS Integration
-- **`geonames_qgis`** - View with PostGIS geometry for QGIS
-
-## Data Structure
-
-### GeoNames Table Fields
-| Field | Type | Description |
-|-------|------|-------------|
-| geonameid | INTEGER | Unique identifier |
-| name | VARCHAR(200) | Main place name |
-| asciiname | VARCHAR(200) | ASCII version of name |
-| alternatenames | TEXT | Comma-separated alternate names |
-| latitude | NUMERIC(10,8) | Latitude in WGS84 |
-| longitude | NUMERIC(11,8) | Longitude in WGS84 |
-| feature_class | CHAR(1) | A=country/state, H=stream/lake, L=parks, P=city, R=roads, S=buildings, T=mountains, U=undersea, V=forest |
-| feature_code | VARCHAR(10) | Detailed feature classification |
-| country_code | CHAR(2) | ISO 3166-1 alpha-2 country code |
-| admin1_code | VARCHAR(20) | Administrative division level 1 |
-| admin2_code | VARCHAR(80) | Administrative division level 2 |
-| population | BIGINT | Population count |
-| elevation | INTEGER | Elevation in meters |
-| timezone | VARCHAR(40) | IANA timezone identifier |
-
-## Container Management
-
-### Start database only
+5. **Verify installation**:
 ```bash
-docker-compose up -d postgres
+docker exec pg-geonames psql -U geonames_user -d geonames_db -c "SELECT COUNT(*) FROM settlements;"
 ```
 
-### Download GeoNames data
+## Update
+
+To update with latest GeoNames data:
+
 ```bash
+# Download fresh data
 docker-compose --profile download up
-```
 
-### Import data into database
-```bash
+# Re-import (truncates existing data)
 docker-compose --profile import up
 ```
 
-### Stop all services
-```bash
-docker-compose down
-```
+## How to rebuild everything
 
-### Clean slate (removes all data)
+If you need to completely rebuild the database from scratch:
+
 ```bash
+# 1. Stop all services and remove all data
 docker-compose down -v
+
+# 2. Remove any cached images (optional)
+docker-compose pull
+
+# 3. Start fresh database
+docker-compose up -d postgres
+
+# 4. Download latest GeoNames data
+docker-compose --profile download up
+
+# 5. Import fresh data
+docker-compose --profile import up
+
+# 6. Verify the rebuild
+docker exec pg-geonames psql -U geonames_user -d geonames_db -c "SELECT COUNT(*) FROM settlements;"
 ```
 
-## Database Access
-
-### Connect from host
+**If step 4 or 5 fails with networking errors**, clean up orphaned containers first:
 ```bash
-psql -h localhost -p 5432 -U geonames_user -d geonames_db
+# Clean up any orphaned containers
+docker rm -f geonames-downloader geonames-importer 2>/dev/null || true
+
+# Then retry the failed step
+docker-compose --profile download up    # For step 4
+docker-compose --profile import up      # For step 5
 ```
 
-### Connect via Docker
+This process:
+- Removes all PostgreSQL data volumes (`-v` flag)
+- Downloads the latest GeoNames data files
+- Recreates all database tables and indexes
+- Imports fresh data with optimized performance settings
+- Validates the installation
+
+## QGIS Access
+
+### Database Connection
+- **Host**: localhost
+- **Port**: 5432 (or your configured port)
+- **Database**: geonames_db
+- **Username**: geonames_user
+- **Password**: your_configured_password
+
+### Recommended Layers
+1. **Settlements**: Use `settlements` view for populated places
+   - **Geometry column**: `geometry`
+   - **SRID**: 4326 (WGS84)
+   - **Features**: Cities, towns, villages with population data
+
+2. **All Points**: Use `geonames_qgis` view for all geographical features
+   - **Geometry column**: `geometry`
+   - **SRID**: 4326 (WGS84)
+
+### Example Queries in QGIS
+```sql
+-- Cities with population > 100,000
+SELECT * FROM settlements WHERE settlement_type = 'City'
+
+-- Villages in specific country
+SELECT * FROM settlements WHERE settlement_type = 'Village' AND country_code = 'US'
+
+-- All features in bounding box
+SELECT * FROM geonames_qgis WHERE ST_Within(geometry, ST_MakeEnvelope(-1, 40, 3, 44, 4326))
+```
+
+## Maintenance and Debug
+
 ```bash
+# Check service status
+docker-compose ps
+
+# View database logs
+docker logs pg-geonames
+
+# Connect to database
 docker exec -it pg-geonames psql -U geonames_user -d geonames_db
+
+# Check data statistics
+docker exec pg-geonames psql -U geonames_user -d geonames_db -c "
+SELECT
+  'geonames' as table_name, COUNT(*) as records FROM geonames
+UNION ALL
+SELECT 'settlements' as table_name, COUNT(*) as records FROM settlements
+UNION ALL
+SELECT 'countries' as table_name, COUNT(*) as records FROM country_info;"
+
+# Check disk usage
+docker exec pg-geonames psql -U geonames_user -d geonames_db -c "
+SELECT
+  schemaname,
+  tablename,
+  pg_size_pretty(pg_total_relation_size(schemaname||'.'||tablename)) as size
+FROM pg_tables
+WHERE schemaname = 'public'
+ORDER BY pg_total_relation_size(schemaname||'.'||tablename) DESC;"
+
+# Rebuild database from scratch
+docker-compose down -v && docker-compose up -d postgres
+
+# Force reimport with fresh data
+docker-compose --profile download up && docker-compose --profile import up
+
+# Backup database
+docker exec pg-geonames pg_dump -U geonames_user geonames_db > geonames_backup.sql
+
+# Restore database
+docker exec -i pg-geonames psql -U geonames_user -d geonames_db < geonames_backup.sql
+
+# Performance tuning check
+docker exec pg-geonames psql -U geonames_user -d geonames_db -c "
+SELECT schemaname, tablename, indexname, num_scans, tuples_read, tuples_fetched
+FROM pg_stat_user_indexes
+ORDER BY num_scans DESC;"
 ```
 
-## Example Queries
-
-### Find cities with population > 1 million
-```sql
-SELECT name, country_code, population, latitude, longitude
-FROM geonames
-WHERE feature_class = 'P'
-  AND feature_code IN ('PPL', 'PPLC')
-  AND population > 1000000
-ORDER BY population DESC;
-```
-
-### Get all names for a place
-```sql
-SELECT g.name as main_name, an.alternate_name, an.isolanguage
-FROM geonames g
-JOIN alternate_names an ON g.geonameid = an.geonameid
-WHERE g.name = 'Paris' AND g.country_code = 'FR';
-```
-
-### Find places near coordinates
-```sql
-SELECT name, country_code, latitude, longitude,
-       ABS(latitude - 48.8566) + ABS(longitude - 2.3522) as distance
-FROM geonames
-WHERE ABS(latitude - 48.8566) < 0.1
-  AND ABS(longitude - 2.3522) < 0.1
-ORDER BY distance
-LIMIT 10;
-```
-
-### Country statistics
-```sql
-SELECT ci.country, ci.population as country_pop,
-       COUNT(g.geonameid) as places_count
-FROM country_info ci
-LEFT JOIN geonames g ON ci.iso = g.country_code
-GROUP BY ci.country, ci.population
-ORDER BY ci.population DESC;
-```
-
-## QGIS Integration
-
-Use the `geonames_qgis` view for QGIS:
-
-1. **Add PostGIS connection** in QGIS with your database credentials
-2. **Add layer** from the `geonames_qgis` view
-3. **Geometry column**: `geometry` (POINT, EPSG:4326)
-
-The view includes proper WGS84 point geometries for direct mapping.
-
-## Data Files
-
-Downloaded files (stored in `storage/geonames/`):
-- `allCountries.txt` - All geographical features (~1.7GB)
-- `alternateNamesV2.txt` - Alternative names (~760MB)
-- `countryInfo.txt` - Country information
-- `admin1CodesASCII.txt` - State/province codes
-- `admin2Codes.txt` - County/district codes
-- `iso-languagecodes.txt` - Language reference
-- `timeZones.txt` - Timezone data
-
-## Performance Notes
-
-- **Import time**: 10-30 minutes depending on system
-- **Storage**: ~3-4GB for full dataset
-- **Indexes**: Created automatically for common queries
-- **Memory**: Recommend 4GB+ RAM for smooth operation
-
-## Configuration
-
-Environment variables (`.env`):
+**Environment Configuration (`.env`):**
 ```bash
 POSTGRES_DB=geonames_db
 POSTGRES_USER=geonames_user
@@ -189,7 +194,22 @@ POSTGRES_PASSWORD=your_secure_password
 DB_PORT=5432
 ```
 
-## License
+## Known Issues and Troubleshooting
 
-GeoNames data is licensed under Creative Commons Attribution 4.0.
-Database schema and scripts are provided as-is for educational/research use.
+### Docker Container Cleanup Issues
+
+**Issue**: `docker-compose --profile download up` or `--profile import up` fails with networking errors.
+
+**Root Cause**: Orphaned containers from previous runs interfering with networking.
+
+**Solution**: Clean up orphaned containers before running profiles:
+```bash
+# Remove any existing downloader/importer containers
+docker rm -f geonames-downloader geonames-importer 2>/dev/null || true
+
+# Then run the profile commands normally
+docker-compose --profile download up
+docker-compose --profile import up
+```
+
+**Data License:** [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/)
