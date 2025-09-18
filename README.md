@@ -2,13 +2,17 @@
 
 A Docker-based PostgreSQL setup for GeoNames geographical data with automatic download and import capabilities.
 
+> [!CAUTION]
+> USE AT YOUR OWN RISK. These tools are NOT production-ready and are intended solely for personal purposes. I provide NO GUARANTEE of their stability, reliability, or functionality. By using this set, you accept full responsibility for any damages, errors, or consequences that may arise, including but not limited to system crashes, corrupted files, or complete loss of data. Proceed with extreme caution, as no support or liability will be provided under any circumstances.
+
+
 ## Description
 
 This project provides a complete solution for working with [GeoNames.org](https://www.geonames.org/) geographical data in PostgreSQL with PostGIS. Features include:
 
 - **PostgreSQL + PostGIS** setup for geographical data
-- **Automated download** of latest GeoNames data files
-- **Complete schema** matching original GeoNames structure
+- **Automated download** of latest GeoNames data files ⚠️ Some files are not downloaded - check `download.sh` and `import.sh` code
+- **Schema** matching original GeoNames structure 
 - **Settlements view** optimized for populated places with QGIS support
 - **Read-optimized indexes** for fast querying
 - **UTF-8 support** for international place names
@@ -147,43 +151,6 @@ docker logs pg-geonames
 
 # Connect to database
 docker exec -it pg-geonames psql -U geonames_user -d geonames_db
-
-# Check data statistics
-docker exec pg-geonames psql -U geonames_user -d geonames_db -c "
-SELECT
-  'geonames' as table_name, COUNT(*) as records FROM geonames
-UNION ALL
-SELECT 'settlements' as table_name, COUNT(*) as records FROM settlements
-UNION ALL
-SELECT 'countries' as table_name, COUNT(*) as records FROM country_info;"
-
-# Check disk usage
-docker exec pg-geonames psql -U geonames_user -d geonames_db -c "
-SELECT
-  schemaname,
-  tablename,
-  pg_size_pretty(pg_total_relation_size(schemaname||'.'||tablename)) as size
-FROM pg_tables
-WHERE schemaname = 'public'
-ORDER BY pg_total_relation_size(schemaname||'.'||tablename) DESC;"
-
-# Rebuild database from scratch
-docker-compose down -v && docker-compose up -d postgres
-
-# Force reimport with fresh data
-docker-compose --profile download up && docker-compose --profile import up
-
-# Backup database
-docker exec pg-geonames pg_dump -U geonames_user geonames_db > geonames_backup.sql
-
-# Restore database
-docker exec -i pg-geonames psql -U geonames_user -d geonames_db < geonames_backup.sql
-
-# Performance tuning check
-docker exec pg-geonames psql -U geonames_user -d geonames_db -c "
-SELECT schemaname, tablename, indexname, num_scans, tuples_read, tuples_fetched
-FROM pg_stat_user_indexes
-ORDER BY num_scans DESC;"
 ```
 
 **Environment Configuration (`.env`):**
