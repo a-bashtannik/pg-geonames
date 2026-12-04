@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgis/postgis:16-3.4
+    image: imresamu/postgis-arm64:16-3.4
     container_name: pg-geonames
     restart: unless-stopped
     environment:
@@ -36,7 +36,7 @@ services:
       - pg-geonames-network
 
   geonames-importer:
-    image: postgis/postgis:16-3.4
+    image: imresamu/postgis-arm64:16-3.4
     container_name: geonames-importer
     profiles:
       - import
